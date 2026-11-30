@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Venue — ROLLER Check-in Cards + Member Photos
 // @namespace    venue.roller.checkin-cards
-// @version      5.206
+// @version      5.207
 // @description  Reformats the ROLLER POS booking check-in list into full-frame photo cards, surfaces member photos on load (no Verify click), alerts when a member has no photo, handles family memberships (best-effort photos + add-name prompt) and close/similar name matches.
 // @match        https://pos.roller.app/*
 // @match        https://*.roller.app/*
@@ -69,7 +69,7 @@
     // NOTE: unlike the watchdog (which sends NO guest data), audit emails deliberately include the member's
     // old + new NAME — that is the point of the audit. They go only to the admin inbox behind AUDIT_URL.
     AUDIT_NAME_EDITS: true,     // email the admin when a member's Name is actually changed on the Guest tab (after Edit -> unlock -> value changed)
-    AUDIT_PASS_DUP:  true,      // email the admin when staff use the "PASS DUPLICATE" override to check in past a family name-duplicate warning
+    AUDIT_PASS_DUP:  false,     // OFF (Tom, 2026-11-30): the "PASS DUPLICATE" override still works (shield unlocks for 2 min), it just no longer emails the admin. Set true to re-enable the audit email.
     AUDIT_PHOTO_OVERRIDE: true, // email the admin when an EXISTING member photo is replaced (overridden), with the old + new photo attached. A first photo being ADDED is not reported.
     PHOTO_MAX_PX:    560,        // resize the captured new photo to this max dimension before emailing (keeps the payload small/reliable)
     AUDIT_URL: '',             // Google Apps Script webhook for audit emails; '' = reuse WATCHDOG_URL. Requires the Apps Script to handle {kind:'audit'} payloads.
