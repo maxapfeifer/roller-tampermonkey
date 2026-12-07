@@ -83,9 +83,9 @@
     DUP_WARN_SUB_CROSS: 'FAMILY NAME MISMATCH',   // sub-line when it's a distinct-name family cross (not a duplicated booker name)
     DUP_WARN_LINK: 'PASS DUPLICATE',
     // Venue-id -> friendly name for the audit "Location". Sourced automatically from ROLLER's doorlist "Current-Venue"
-    // header (captured per till, no setup). 5311 = Sandringham confirmed; the other three ids fill in the first time a
+    // header (captured per till, no setup). 5311 = Sandringham, 5759 = Nunawading confirmed; the other three ids fill in the first time a
     // till there sends any doorlist call — an unmapped till shows "Venue #<id>" so it's still distinguishable.
-    VENUE_MAP: { '5311': 'MoPA Sandringham' },
+    VENUE_MAP: { '5311': 'MoPA Sandringham', '5759': 'MoPA Nunawading' },
     DONE_STEP_BACK:   true,   // after "Done" on a child member page, step back past the parent page it pushes
     FLAG_MISASSIGNED: false,  // OFF: a discount mis-assignment where the real member IS on the booking shows nothing (normal member). Set true to restore the "MEMBERSHIP DISCOUNT MIS-ASSIGNED" reassurance note.
     WARN_HEADING:     'WARNING: MISSING DATA',                   // ACTION REQUIRED banner big heading (missing-data / ADD PHOTO box only)
