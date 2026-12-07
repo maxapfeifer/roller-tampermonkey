@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Venue — ROLLER Check-in Cards + Member Photos
 // @namespace    venue.roller.checkin-cards
-// @version      5.207
+// @version      5.208
 // @description  Reformats the ROLLER POS booking check-in list into full-frame photo cards, surfaces member photos on load (no Verify click), alerts when a member has no photo, handles family memberships (best-effort photos + add-name prompt) and close/similar name matches.
 // @match        https://pos.roller.app/*
 // @match        https://*.roller.app/*
@@ -3317,11 +3317,20 @@
   function rczLogHealth(entry) {
     try { var k = 'rcz-health-log', log = JSON.parse(localStorage.getItem(k) || '[]'); log.unshift(entry); if (log.length > 50) log = log.slice(0, 50); localStorage.setItem(k, JSON.stringify(log)); } catch (e) {}
   }
+  // The watchdog/health emails only carried the random machine id, which nobody can map to a physical till.
+  // Fold the venue (auto-captured, see rczLocation) and the logged-in POS operator into the SAME field, so the
+  // existing Apps Script prints it with no server-side change: "msgq38bhukc2gl · Sandringham · Jane".
+  function rczMachineTag() {
+    var parts = [rczMachineId()];
+    try { var loc = rczLocation(); if (loc) parts.push(loc); } catch (e) {}
+    try { var op = rczOperator(); if (op) parts.push(op); } catch (e) {}
+    return parts.join(' \u00b7 ');
+  }
   function rczReport(check) {
     var key = 'rcz-wd:' + check.id + ':' + SCRIPT_VERSION, last = 0;   // dedup key includes version, so a new deploy re-alerts if still broken
     try { last = parseInt(localStorage.getItem(key) || '0', 10) || 0; } catch (e) {}
     if (Date.now() - last < CFG.WATCHDOG_MIN_HOURS * 3600000) return;
-    var payload = { check: check.id, why: check.why, version: SCRIPT_VERSION, machine: rczMachineId(), path: String(location.pathname || '').replace(/\d+/g, '#'), date: new Date().toISOString() };
+    var payload = { check: check.id, why: check.why, version: SCRIPT_VERSION, machine: rczMachineTag(), path: String(location.pathname || '').replace(/\d+/g, '#'), date: new Date().toISOString() };
     rczLogHealth(payload);
     if (CFG.WATCHDOG_URL) {
       var body = JSON.stringify(payload), sent = false;
@@ -3337,7 +3346,7 @@
     var key = 'rcz-hl:' + id + ':' + SCRIPT_VERSION, last = 0;
     try { last = parseInt(localStorage.getItem(key) || '0', 10) || 0; } catch (e) {}
     if (Date.now() - last < CFG.WATCHDOG_MIN_HOURS * 3600000) return;
-    var payload = { kind: 'health', check: id, why: why, version: SCRIPT_VERSION, machine: rczMachineId(), path: String(location.pathname || '').replace(/\d+/g, '#'), date: new Date().toISOString() };
+    var payload = { kind: 'health', check: id, why: why, version: SCRIPT_VERSION, machine: rczMachineTag(), path: String(location.pathname || '').replace(/\d+/g, '#'), date: new Date().toISOString() };
     rczLogHealth(payload);
     if (CFG.WATCHDOG_URL) {
       var body = JSON.stringify(payload), sent = false;
