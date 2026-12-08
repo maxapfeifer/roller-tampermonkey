@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Venue — ROLLER Check-in Cards + Member Photos
 // @namespace    venue.roller.checkin-cards
-// @version      5.207
+// @version      5.209
 // @description  Reformats the ROLLER POS booking check-in list into full-frame photo cards, surfaces member photos on load (no Verify click), alerts when a member has no photo, handles family memberships (best-effort photos + add-name prompt) and close/similar name matches.
 // @match        https://pos.roller.app/*
 // @match        https://*.roller.app/*
@@ -2704,11 +2704,42 @@
   // "Accumulated product sales" grid (a DevExtreme datagrid — header & body are separate tables aligned by
   // aria-colindex, so hide every cell at that colindex + zero the matching colgroup <col> so the table reflows).
   // Idempotent (each style set only when needed); re-applied by render + the interval as the grid re-renders.
-  function hideDashboardFinancialsIn(doc) {
-    ['Funds received', 'Revenue'].forEach(function (name) {
-      var h = doc.querySelector('[qa-id="dashboard-info-' + name + '"]');
-      if (h && h.parentElement && h.parentElement.style.display !== 'none') h.parentElement.style.display = 'none';
+  // Find the Funds received / Revenue summary tiles. Primary: the qa-id label (case/hyphen tolerant, so
+  // "dashboard-info-Funds received" and e.g. "dashboard-info-funds-received" both match). Fallback (v5.209): a
+  // short heading/label whose whole text is the tile name, outside any datagrid, so a qa-id rename by ROLLER
+  // can't silently bring the figures back. Returns the tile containers (label's parent) to hide.
+  var RCZ_FIN_RE = /^\s*(total\s+)?(funds[\s-]+received|revenue)\s*(\(\$\))?\s*$/i;
+  function rczFinTiles(doc) {
+    var out = [];
+    function add(lbl) { var t = lbl && lbl.parentElement; if (t && out.indexOf(t) < 0 && !t.closest('.dx-datagrid')) out.push(t); }
+    doc.querySelectorAll('[qa-id^="dashboard-info-"]').forEach(function (h) {
+      var q = (h.getAttribute('qa-id') || '').slice('dashboard-info-'.length).replace(/[-_]+/g, ' ');
+      if (RCZ_FIN_RE.test(q)) add(h);
     });
+    doc.querySelectorAll('h1,h2,h3,h4,h5,h6,p,span,label').forEach(function (el) {
+      if (el.children.length || !RCZ_FIN_RE.test(el.textContent || '') || el.closest('.dx-datagrid')) return;
+      var t = el.parentElement; if (!t) return;
+      var txt = (t.textContent || '').replace(/\s+/g, ' ');
+      if (txt.length < 80 && /\d/.test(txt)) add(el);   // a small tile carrying a figure, not a nav item or heading
+    });
+    return out;
+  }
+  // Outcome check for the watchdog: is any Funds received / Revenue tile, or the grid's funds column, still visible?
+  function rczFinVisible() {
+    var ds = rczDocs();
+    for (var i = 0; i < ds.length; i++) {
+      try {
+        var ts = rczFinTiles(ds[i]);
+        for (var j = 0; j < ts.length; j++) { if (ts[j].getClientRects().length) return true; }
+        var hit = false;
+        ds[i].querySelectorAll('.dx-datagrid .dx-header-row > *').forEach(function (td) { if (/funds received/i.test(td.textContent || '') && td.getClientRects().length) hit = true; });
+        if (hit) return true;
+      } catch (e) {}
+    }
+    return false;
+  }
+  function hideDashboardFinancialsIn(doc) {
+    rczFinTiles(doc).forEach(function (t) { if (t.style.display !== 'none') t.style.display = 'none'; });
     var grid = null;
     doc.querySelectorAll('.dx-datagrid').forEach(function (g) { var hr = g.querySelector('.dx-header-row'); if (hr && /funds received/i.test(hr.textContent || '')) grid = g; });
     if (!grid) return;
@@ -3298,6 +3329,9 @@
     { id: 'name-lock',           why: 'Member-name lock (grey field + Edit + warning) targets input[id^="booking-detail-name-"] on the Guest tab.', applies: function () { return /^\/search\/bookings\/\d+\/\d+/.test(location.pathname) && !!document.querySelector('.image-capture'); }, ok: function () { return !!document.querySelector('input[id^="booking-detail-name-"]'); } },
     { id: 'dash-guests',         why: 'Guests-booked net + Funds/Revenue tile removal rely on h3[qa-id="dashboard-info-*"] + p.dashboard-info__count.', applies: rczDashCheckable, ok: function () { return rczAny('h3[qa-id="dashboard-info-Guests booked"]') && rczAny('p.dashboard-info__count'); } },
     { id: 'dash-newmemberships', why: 'The Guests-booked net subtracts the "New memberships" value found by that label.',              applies: rczDashCheckable, ok: function () { return rczAnyText('p', /^\s*New memberships\s*$/i); } },
+    // OUTCOME check (v5.209): not "is the anchor there" but "are the figures actually hidden". Catches a ROLLER
+    // rename of the Funds/Revenue tiles that the anchor checks above would miss (Guests booked can survive alone).
+    { id: 'dash-financials-hidden', why: 'Funds received / Revenue figures are VISIBLE on the dashboard although DASHBOARD_HIDE_FINANCIALS is on - ROLLER likely changed the tile markup.', applies: function () { return CFG.DASHBOARD_HIDE_FINANCIALS && rczDashCheckable(); }, ok: function () { return !rczFinVisible(); } },
     { id: 'dash-product-grid',   why: 'Funds-received column removal targets the .dx-datagrid header row containing "Funds received".', applies: rczDashCheckable, ok: function () { return rczDashGridOk(); } },
     // CANARY: a deliberate always-broken check that only "applies" when you set localStorage rcz-selftest=1.
     // With it set, the normal watchdog timer detects it broken and emails you within ~3 min (streak) — a genuine
