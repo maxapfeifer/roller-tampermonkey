@@ -2716,11 +2716,19 @@
       var q = (h.getAttribute('qa-id') || '').slice('dashboard-info-'.length).replace(/[-_]+/g, ' ');
       if (RCZ_FIN_RE.test(q)) add(h);
     });
-    doc.querySelectorAll('h1,h2,h3,h4,h5,h6,p,span,label').forEach(function (el) {
-      if (el.children.length || !RCZ_FIN_RE.test(el.textContent || '') || el.closest('.dx-datagrid')) return;
-      var t = el.parentElement; if (!t) return;
-      var txt = (t.textContent || '').replace(/\s+/g, ' ');
-      if (txt.length < 80 && /\d/.test(txt)) add(el);   // a small tile carrying a figure, not a nav item or heading
+    // Text fallback: match on an element's OWN text (direct text nodes), so a label like
+    // <h3>Funds received <i class="help"></i></h3> still matches. Then climb (max 5 levels) to the smallest
+    // ancestor that also carries a figure and doesn't contain the other summary tiles: that's the tile.
+    doc.querySelectorAll('h1,h2,h3,h4,h5,h6,p,span,label,div,dt').forEach(function (el) {
+      if (el.closest('.dx-datagrid, nav, aside')) return;
+      var own = ''; for (var n = el.firstChild; n; n = n.nextSibling) if (n.nodeType === 3) own += n.nodeValue;
+      if (!RCZ_FIN_RE.test(own)) return;
+      var t = el.parentElement;
+      for (var k = 0; t && k < 5; k++, t = t.parentElement) {
+        var txt = (t.textContent || '').replace(/\s+/g, ' ');
+        if (txt.length > 80 || /guests booked|check-?ins|your venue summary/i.test(txt)) return;
+        if (/\d/.test(txt)) { if (out.indexOf(t) < 0) out.push(t); return; }
+      }
     });
     return out;
   }
@@ -3331,7 +3339,7 @@
     { id: 'dash-newmemberships', why: 'The Guests-booked net subtracts the "New memberships" value found by that label.',              applies: rczDashCheckable, ok: function () { return rczAnyText('p', /^\s*New memberships\s*$/i); } },
     // OUTCOME check (v5.209): not "is the anchor there" but "are the figures actually hidden". Catches a ROLLER
     // rename of the Funds/Revenue tiles that the anchor checks above would miss (Guests booked can survive alone).
-    { id: 'dash-financials-hidden', why: 'Funds received / Revenue figures are VISIBLE on the dashboard although DASHBOARD_HIDE_FINANCIALS is on - ROLLER likely changed the tile markup.', applies: function () { return CFG.DASHBOARD_HIDE_FINANCIALS && rczDashCheckable(); }, ok: function () { return !rczFinVisible(); } },
+    { id: 'dash-financials-hidden', why: 'Funds received / Revenue figures are VISIBLE on the dashboard although DASHBOARD_HIDE_FINANCIALS is on - ROLLER likely changed the tile markup.', applies: function () { return CFG.DASHBOARD_HIDE_FINANCIALS && rczOnDashboard() && (rczDashLoaded() || rczAnyText('h1,h2,h3,h4,p,span,div', /^\\s*(Guests booked|Your venue summary)\\s*$/i)); }, ok: function () { return !rczFinVisible(); } },
     { id: 'dash-product-grid',   why: 'Funds-received column removal targets the .dx-datagrid header row containing "Funds received".', applies: rczDashCheckable, ok: function () { return rczDashGridOk(); } },
     // CANARY: a deliberate always-broken check that only "applies" when you set localStorage rcz-selftest=1.
     // With it set, the normal watchdog timer detects it broken and emails you within ~3 min (streak) — a genuine
