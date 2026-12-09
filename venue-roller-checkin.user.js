@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Venue — ROLLER Check-in Cards + Member Photos
 // @namespace    venue.roller.checkin-cards
-// @version      5.209
+// @version      5.210
 // @description  Reformats the ROLLER POS booking check-in list into full-frame photo cards, surfaces member photos on load (no Verify click), alerts when a member has no photo, handles family memberships (best-effort photos + add-name prompt) and close/similar name matches.
 // @match        https://pos.roller.app/*
 // @match        https://*.roller.app/*
@@ -2742,12 +2742,41 @@
         var hit = false;
         ds[i].querySelectorAll('.dx-datagrid .dx-header-row > *').forEach(function (td) { if (/funds received/i.test(td.textContent || '') && td.getClientRects().length) hit = true; });
         if (hit) return true;
+        var fh = rczFundsHeaders(ds[i]);
+        for (var m = 0; m < fh.length; m++) { if (fh[m].getClientRects().length) return true; }
       } catch (e) {}
     }
     return false;
   }
+  // v5.210: the redesigned dashboard's lower "Funds received" column may not be a DevExtreme grid any more.
+  // Hide it in (a) plain <table>s, by header cellIndex, and (b) ARIA grids/tables, by aria-colindex.
+  // Returns the visible header cells it found BEFORE hiding (used by the watchdog via rczFundsHeaders).
+  function rczFundsHeaders(doc) {
+    var out = [];
+    doc.querySelectorAll('th, [role="columnheader"]').forEach(function (h) {
+      if (h.closest('.dx-datagrid')) return;   // handled by the dx-specific code below
+      if (/funds\s*received/i.test(h.textContent || '')) out.push(h);
+    });
+    return out;
+  }
+  function rczHideFundsColumns(doc) {
+    rczFundsHeaders(doc).forEach(function (h) {
+      var hide = function (c) { if (c && c.style.display !== 'none') c.style.display = 'none'; };
+      var col = h.getAttribute('aria-colindex'), grid = h.closest('[role="grid"], [role="table"], [role="treegrid"]');
+      if (col && grid) { grid.querySelectorAll('[aria-colindex="' + col + '"]').forEach(hide); return; }
+      var table = h.closest('table');
+      if (table && h.cellIndex >= 0) {
+        var ci = h.cellIndex;
+        Array.prototype.forEach.call(table.rows, function (r) { hide(r.cells[ci]); });
+        var cg = table.querySelector('colgroup'); if (cg && cg.children[ci]) cg.children[ci].style.width = '0px';
+        return;
+      }
+      hide(h);   // unknown structure: at least hide the header so the watchdog sees it and we notice
+    });
+  }
   function hideDashboardFinancialsIn(doc) {
     rczFinTiles(doc).forEach(function (t) { if (t.style.display !== 'none') t.style.display = 'none'; });
+    rczHideFundsColumns(doc);
     var grid = null;
     doc.querySelectorAll('.dx-datagrid').forEach(function (g) { var hr = g.querySelector('.dx-header-row'); if (hr && /funds received/i.test(hr.textContent || '')) grid = g; });
     if (!grid) return;
@@ -3339,7 +3368,7 @@
     { id: 'dash-newmemberships', why: 'The Guests-booked net subtracts the "New memberships" value found by that label.',              applies: rczDashCheckable, ok: function () { return rczAnyText('p', /^\s*New memberships\s*$/i); } },
     // OUTCOME check (v5.209): not "is the anchor there" but "are the figures actually hidden". Catches a ROLLER
     // rename of the Funds/Revenue tiles that the anchor checks above would miss (Guests booked can survive alone).
-    { id: 'dash-financials-hidden', why: 'Funds received / Revenue figures are VISIBLE on the dashboard although DASHBOARD_HIDE_FINANCIALS is on - ROLLER likely changed the tile markup.', applies: function () { return CFG.DASHBOARD_HIDE_FINANCIALS && rczOnDashboard() && (rczDashLoaded() || rczAnyText('h1,h2,h3,h4,p,span,div', /^\\s*(Guests booked|Your venue summary)\\s*$/i)); }, ok: function () { return !rczFinVisible(); } },
+    { id: 'dash-financials-hidden', why: 'Funds received / Revenue figures (summary tiles or a Funds received column further down) are VISIBLE on the dashboard although DASHBOARD_HIDE_FINANCIALS is on - ROLLER likely changed the tile markup.', applies: function () { return CFG.DASHBOARD_HIDE_FINANCIALS && rczOnDashboard() && (rczDashLoaded() || rczAnyText('h1,h2,h3,h4,p,span,div', /^\\s*(Guests booked|Your venue summary)\\s*$/i)); }, ok: function () { return !rczFinVisible(); } },
     { id: 'dash-product-grid',   why: 'Funds-received column removal targets the .dx-datagrid header row containing "Funds received".', applies: rczDashCheckable, ok: function () { return rczDashGridOk(); } },
     // CANARY: a deliberate always-broken check that only "applies" when you set localStorage rcz-selftest=1.
     // With it set, the normal watchdog timer detects it broken and emails you within ~3 min (streak) — a genuine
