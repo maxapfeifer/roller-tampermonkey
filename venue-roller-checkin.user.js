@@ -2708,7 +2708,8 @@
   // "dashboard-info-Funds received" and e.g. "dashboard-info-funds-received" both match). Fallback (v5.209): a
   // short heading/label whose whole text is the tile name, outside any datagrid, so a qa-id rename by ROLLER
   // can't silently bring the figures back. Returns the tile containers (label's parent) to hide.
-  var RCZ_FIN_RE = /^\s*(total\s+)?(funds[\s-]+received|revenue)\s*(\(\$\))?\s*$/i;
+  var RCZ_FIN_RE = /^\s*(total\s+)?(funds[\s-]+received|revenue|recurring[\s-]+payments)\s*(\(\$\))?\s*$/i;
+  var RCZ_OTHER_TILES_RE = /guests booked|check-?ins|active members|\bchurn\b|\bsales\b\s*\d|venue summary|membership kpis|accumulated product sales|total sales|\bdistribution\b|expected attendance/i;
   function rczFinTiles(doc) {
     var out = [];
     function add(lbl) { var t = lbl && lbl.parentElement; if (t && out.indexOf(t) < 0 && !t.closest('.dx-datagrid')) out.push(t); }
@@ -2723,12 +2724,15 @@
       if (el.closest('.dx-datagrid, nav, aside, table, [role="table"], [role="grid"]')) return;
       var own = ''; for (var n = el.firstChild; n; n = n.nextSibling) if (n.nodeType === 3) own += n.nodeValue;
       if (!RCZ_FIN_RE.test(own)) return;
-      var t = el.parentElement;
-      for (var k = 0; t && k < 5; k++, t = t.parentElement) {
+      // v5.210: take the LARGEST ancestor (max 6 up) that still holds no other KPI tile, so a tile with sub-rows
+      // (Recurring payments + Collected / Failed attempt / Final failure) is hidden whole.
+      var best = null, t = el.parentElement;
+      for (var k = 0; t && k < 6 && t !== doc.body; k++, t = t.parentElement) {
         var txt = (t.textContent || '').replace(/\s+/g, ' ');
-        if (txt.length > 80 || /guests booked|check-?ins|your venue summary/i.test(txt)) return;
-        if (/\d/.test(txt)) { if (out.indexOf(t) < 0) out.push(t); return; }
+        if (txt.length > 300 || RCZ_OTHER_TILES_RE.test(txt.replace(own, ''))) break;
+        if (/\d/.test(txt)) best = t;
       }
+      if (best && out.indexOf(best) < 0) out.push(best);
     });
     return out;
   }
@@ -2742,6 +2746,8 @@
         var hit = false;
         ds[i].querySelectorAll('.dx-datagrid .dx-header-row > *').forEach(function (td) { if (/funds received/i.test(td.textContent || '') && td.getClientRects().length) hit = true; });
         if (hit) return true;
+        var me = rczMoneyEls(ds[i]);
+        for (var q = 0; q < me.length; q++) { if (me[q].getClientRects().length) return true; }
         var fh = rczFundsHeaders(ds[i]);
         for (var m = 0; m < fh.length; m++) { if (fh[m].getClientRects().length) return true; }
       } catch (e) {}
@@ -2801,7 +2807,22 @@
     hide(h);   // unknown structure: hide at least the header; the watchdog keeps checking cells via the header
   }
   function rczHideFundsColumns(doc) { rczFundsHeaders(doc).forEach(rczHideColumnOf); }
+  // v5.210 ("hide all $", Tom 2026-12-09): safety net for any other dollar figure on the dashboard. Hides the
+  // element whose own text is a $ amount (and its wrapper when the wrapper is only that amount, e.g. "$0" + ".00").
+  var RCZ_MONEY_RE = /^\s*-?\s*\$\s*-?[\d,]+(\.\d+)?\s*$/;
+  function rczMoneyEls(doc) {
+    var out = [];
+    doc.querySelectorAll('span, p, div, h1, h2, h3, h4, h5, h6, td, b, strong, dd').forEach(function (el) {
+      if (el.closest('nav, aside') || !RCZ_MONEY_RE.test(rczOwnText(el))) return;
+      var p = el.parentElement, tgt = el;
+      if (p && /^\s*-?\$[\d,.\s]+$/.test(p.textContent || '')) tgt = p;
+      if (out.indexOf(tgt) < 0) out.push(tgt);
+    });
+    return out;
+  }
   function hideDashboardFinancialsIn(doc) {
+    if (!rczOnDashboard()) return;   // never touch Financial services / Reports / other manage pages
+    rczMoneyEls(doc).forEach(function (m) { if (m.style.display !== 'none') m.style.display = 'none'; });
     rczFinTiles(doc).forEach(function (t) { if (t.style.display !== 'none') t.style.display = 'none'; });
     rczHideFundsColumns(doc);
     var grid = null;
@@ -3395,7 +3416,7 @@
     { id: 'dash-newmemberships', why: 'The Guests-booked net subtracts the "New memberships" value found by that label.',              applies: rczDashCheckable, ok: function () { return rczAnyText('p', /^\s*New memberships\s*$/i); } },
     // OUTCOME check (v5.209): not "is the anchor there" but "are the figures actually hidden". Catches a ROLLER
     // rename of the Funds/Revenue tiles that the anchor checks above would miss (Guests booked can survive alone).
-    { id: 'dash-financials-hidden', why: 'Funds received / Revenue figures (summary tiles or a Funds received column further down) are VISIBLE on the dashboard although DASHBOARD_HIDE_FINANCIALS is on - ROLLER likely changed the tile markup.', applies: function () { return CFG.DASHBOARD_HIDE_FINANCIALS && rczOnDashboard() && (rczDashLoaded() || rczAnyText('h1,h2,h3,h4,p,span,div', /^\\s*(Guests booked|Your venue summary)\\s*$/i)); }, ok: function () { return !rczFinVisible(); } },
+    { id: 'dash-financials-hidden', why: 'Dollar figures (Funds received / Revenue / Recurring payments tiles, the Funds received column, or any $ amount) are VISIBLE on the dashboard although DASHBOARD_HIDE_FINANCIALS is on - ROLLER likely changed the tile markup.', applies: function () { return CFG.DASHBOARD_HIDE_FINANCIALS && rczOnDashboard() && (rczDashLoaded() || rczAnyText('h1,h2,h3,h4,p,span,div', /^\\s*(Guests booked|Your venue summary)\\s*$/i)); }, ok: function () { return !rczFinVisible(); } },
     { id: 'dash-product-grid',   why: 'Funds-received column removal targets the .dx-datagrid header row containing "Funds received".', applies: rczDashCheckable, ok: function () { return rczDashGridOk(); } },
     // CANARY: a deliberate always-broken check that only "applies" when you set localStorage rcz-selftest=1.
     // With it set, the normal watchdog timer detects it broken and emails you within ~3 min (streak) — a genuine
