@@ -2720,7 +2720,7 @@
     // <h3>Funds received <i class="help"></i></h3> still matches. Then climb (max 5 levels) to the smallest
     // ancestor that also carries a figure and doesn't contain the other summary tiles: that's the tile.
     doc.querySelectorAll('h1,h2,h3,h4,h5,h6,p,span,label,div,dt').forEach(function (el) {
-      if (el.closest('.dx-datagrid, nav, aside')) return;
+      if (el.closest('.dx-datagrid, nav, aside, table, [role="table"], [role="grid"]')) return;
       var own = ''; for (var n = el.firstChild; n; n = n.nextSibling) if (n.nodeType === 3) own += n.nodeValue;
       if (!RCZ_FIN_RE.test(own)) return;
       var t = el.parentElement;
@@ -2751,29 +2751,56 @@
   // v5.210: the redesigned dashboard's lower "Funds received" column may not be a DevExtreme grid any more.
   // Hide it in (a) plain <table>s, by header cellIndex, and (b) ARIA grids/tables, by aria-colindex.
   // Returns the visible header cells it found BEFORE hiding (used by the watchdog via rczFundsHeaders).
+  var RCZ_FUNDS_HDR_RE = /^\s*funds\s*received\s*(\(\$\))?\s*$/i;
+  function rczOwnText(el) { var t = ''; for (var n = el.firstChild; n; n = n.nextSibling) if (n.nodeType === 3) t += n.nodeValue; return t; }
+  // Header cells of a "Funds received" column (outside DevExtreme grids, which the dx code below handles).
+  // Matches <th>/role=columnheader by full text, plus any element whose OWN text is exactly the header
+  // (covers Angular mat-table / div-grid headers like <div class="cell"><span>Funds received</span></div>).
   function rczFundsHeaders(doc) {
     var out = [];
     doc.querySelectorAll('th, [role="columnheader"]').forEach(function (h) {
-      if (h.closest('.dx-datagrid')) return;   // handled by the dx-specific code below
-      if (/funds\s*received/i.test(h.textContent || '')) out.push(h);
+      if (!h.closest('.dx-datagrid') && RCZ_FUNDS_HDR_RE.test(h.textContent || '')) out.push(h);
+    });
+    doc.querySelectorAll('span, div, p, b, strong, label').forEach(function (el) {
+      if (el.closest('.dx-datagrid, th, [role="columnheader"]') || !RCZ_FUNDS_HDR_RE.test(rczOwnText(el))) return;
+      if (rczFinTiles(doc).some(function (t) { return t.contains(el); })) return;   // summary tile, not a column
+      out.push(el);
     });
     return out;
   }
-  function rczHideFundsColumns(doc) {
-    rczFundsHeaders(doc).forEach(function (h) {
-      var hide = function (c) { if (c && c.style.display !== 'none') c.style.display = 'none'; };
-      var col = h.getAttribute('aria-colindex'), grid = h.closest('[role="grid"], [role="table"], [role="treegrid"]');
-      if (col && grid) { grid.querySelectorAll('[aria-colindex="' + col + '"]').forEach(hide); return; }
-      var table = h.closest('table');
-      if (table && h.cellIndex >= 0) {
-        var ci = h.cellIndex;
-        Array.prototype.forEach.call(table.rows, function (r) { hide(r.cells[ci]); });
-        var cg = table.querySelector('colgroup'); if (cg && cg.children[ci]) cg.children[ci].style.width = '0px';
+  // Hide the whole column under header h. Tries, in order: ARIA colindex; native table cellIndex; a shared
+  // mat-column-* class; otherwise structural: walk up from h to a "row" whose parent holds sibling rows with
+  // the same number of children, and hide the child at h's column index in every such row.
+  function rczHideColumnOf(h) {
+    var hide = function (c) { if (c && c.style.display !== 'none') c.style.display = 'none'; };
+    var colEl = h.closest('[aria-colindex]'), grid = h.closest('[role="grid"], [role="table"], [role="treegrid"]');
+    if (colEl && grid) { grid.querySelectorAll('[aria-colindex="' + colEl.getAttribute('aria-colindex') + '"]').forEach(hide); return; }
+    var cell = h.closest('th, td'), table = cell && cell.closest('table');
+    if (table && cell.cellIndex >= 0) {
+      var ci = cell.cellIndex;
+      Array.prototype.forEach.call(table.rows, function (r) { hide(r.cells[ci]); });
+      var cg = table.querySelector('colgroup'); if (cg && cg.children[ci]) cg.children[ci].style.width = '0px';
+      return;
+    }
+    var mc = null, e = h;
+    for (var k = 0; e && k < 4 && !mc; k++, e = e.parentElement) { (e.className && typeof e.className === 'string' ? e.className.split(/\s+/) : []).forEach(function (c) { if (/^(mat|cdk)-column-/.test(c)) mc = c; }); }
+    if (mc) { var root = h.closest('table, mat-table, cdk-table, [role="table"], [role="grid"]') || h.ownerDocument; root.querySelectorAll('.' + mc).forEach(hide); return; }
+    var branch = h;
+    while (branch.parentElement) {
+      var row = branch.parentElement, body = row.parentElement; if (!body) break;
+      var n = row.children.length;
+      var sibs = Array.prototype.filter.call(body.children, function (r) { return r !== row && r.children.length === n && r.tagName === row.tagName; });
+      if (n >= 3 && sibs.length >= 1) {
+        var idx = Array.prototype.indexOf.call(row.children, branch);
+        hide(branch); sibs.forEach(function (r) { hide(r.children[idx]); });
         return;
       }
-      hide(h);   // unknown structure: at least hide the header so the watchdog sees it and we notice
-    });
+      branch = row;
+      if (branch === h.ownerDocument.body) break;
+    }
+    hide(h);   // unknown structure: hide at least the header; the watchdog keeps checking cells via the header
   }
+  function rczHideFundsColumns(doc) { rczFundsHeaders(doc).forEach(rczHideColumnOf); }
   function hideDashboardFinancialsIn(doc) {
     rczFinTiles(doc).forEach(function (t) { if (t.style.display !== 'none') t.style.display = 'none'; });
     rczHideFundsColumns(doc);
