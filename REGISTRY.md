@@ -100,6 +100,7 @@ Every customisation the userscript (`venue-roller-checkin.user.js`) makes to ROL
 | F3 | **Kill switch** `rcz-off` + `TAB_TRACE` diagnostic | Disable the whole skin to compare against stock ROLLER / field-capture the tab-flicker bug | `TAB_TRACE` | — |
 | F4 | After **"Done"** on a child member page, step back past the parent page ROLLER pushes | Return staff to where they came from (usually the booking), not the parent membership page | `DONE_STEP_BACK` | — |
 | F5 | Add **Back buttons** on the member detail page | That page is otherwise hard to get back from | — | — |
+| F6 | **"POS" update gate** (v5.211): on load (top frame, *.roller.app only) the script fetches its own `@version` from GitHub main; if this till is behind, a full-screen **POS** overlay blocks ROLLER with **Update now** (opens the .user.js so Tampermonkey shows its Update page) + **Reload**. Re-checks hourly; a mid-session hit waits for the next page change (max 15 min) so a sale isn't interrupted. **Fails open**: no network / unparseable / unknown local version = no overlay. Console: `rczUpdateCheck()` | Tills silently stopped auto-updating (4 stuck on v5.196 since Aug 2026 while main reached 5.210), so fixes like the v5.206 pill rename never reached them | `POS_UPDATE_GATE`, `POS_UPDATE_URL`, `POS_UPDATE_CACHE_MIN`, `POS_UPDATE_EVERY_MIN`, `POS_UPDATE_GRACE_MIN` | — |
 
 ---
 

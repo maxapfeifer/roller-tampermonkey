@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Venue — ROLLER Check-in Cards + Member Photos
 // @namespace    venue.roller.checkin-cards
-// @version      5.210
+// @version      5.211
 // @description  Reformats the ROLLER POS booking check-in list into full-frame photo cards, surfaces member photos on load (no Verify click), alerts when a member has no photo, handles family memberships (best-effort photos + add-name prompt) and close/similar name matches.
 // @match        https://pos.roller.app/*
 // @match        https://*.roller.app/*
@@ -56,6 +56,12 @@
     NAME_REASON_PLACEHOLDER: 'e.g. spelling correction / Chinese ↔ English name',
     DASHBOARD_GUESTS_MINUS_MEMBERSHIPS: true,  // on manage.roller.app dashboard, display "Guests booked" NET of "New memberships" (guests - new memberships)
     DASHBOARD_HIDE_FINANCIALS: true,           // on manage.roller.app dashboard, remove the "Funds received" + "Revenue" summary tiles and the "Funds received ($)" product-sales column
+    // ---- POS UPDATE GATE: force stale tills onto the latest script version ----
+    POS_UPDATE_GATE: true,      // on load (and hourly), compare this script's @version with the one on GitHub main; if behind, lock the screen with the "POS" overlay until staff install the update
+    POS_UPDATE_URL: 'https://raw.githubusercontent.com/maxapfeifer/roller-tampermonkey/main/venue-roller-checkin.user.js',
+    POS_UPDATE_CACHE_MIN: 10,   // reuse a remote-version lookup for this many minutes (keeps page reloads from re-downloading the script)
+    POS_UPDATE_EVERY_MIN: 60,   // re-check this often on a till that never reloads
+    POS_UPDATE_GRACE_MIN: 15,   // after a mid-session check finds an update, wait for the next page change (or this many minutes) before locking, so a sale in progress is never interrupted
     // ---- WATCHDOG: silent health telemetry across all deployments ----
     WATCHDOG: true,             // run the health checks in the background and report breakage
     WATCHDOG_URL: 'https://script.google.com/macros/s/AKfycbyxAzme9u1v0Q8nx585z4fbvhkyRYFoUfOyZNHRNtTFwreJ5ZWZDMtzDVo_kUvO6eSl/exec',   // your Google Apps Script webhook (emails you). '' = detect + log locally only, SEND NOTHING
@@ -3568,8 +3574,100 @@
     };
   } catch (e) {}
 
+  /* ======================================================================
+     POS UPDATE GATE  (registry F6)
+     Tills are meant to auto-update from @updateURL, but some sat on v5.196 for
+     months (Tampermonkey's own update check is off, slow or failing on them).
+     So the script checks itself: fetch the @version on GitHub main, and if this
+     copy is older, cover the whole screen with a "POS" overlay whose only
+     action is "Update now" (opens the .user.js, Tampermonkey shows its Update
+     page) then "Reload".
+     FAIL OPEN: any network/parse failure, an unknown local version, or a remote
+     version that isn't newer = no overlay. A till is never locked out because
+     GitHub is unreachable. Emergency bypass = the normal kill switch (rcz-off).
+     Plain fetch (raw.githubusercontent.com sends CORS *), so @grant stays none.
+     ====================================================================== */
+  var POS_UPD_KEY = 'rcz-pos-latest';
+  function rczCmpVersion(a, b) {          // >0 if a newer than b; segment-wise numeric ("5.210" > "5.196")
+    var x = String(a).split('.'), y = String(b).split('.');
+    for (var i = 0; i < Math.max(x.length, y.length); i++) {
+      var p = parseInt(x[i] || '0', 10), q = parseInt(y[i] || '0', 10);
+      if (isNaN(p) || isNaN(q)) return 0;
+      if (p !== q) return p - q;
+    }
+    return 0;
+  }
+  function rczRemoteVersion(force, cb) {
+    var cached = null;
+    try { cached = JSON.parse(localStorage.getItem(POS_UPD_KEY) || 'null'); } catch (e) {}
+    if (!force && cached && cached.v && Date.now() - cached.t < CFG.POS_UPDATE_CACHE_MIN * 60000) return cb(cached.v);
+    var url = CFG.POS_UPDATE_URL + (CFG.POS_UPDATE_URL.indexOf('?') < 0 ? '?' : '&') + 'rczv=' + Date.now();
+    try {
+      fetch(url, { cache: 'no-store', credentials: 'omit' }).then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.text();
+      }).then(function (txt) {
+        var m = /^\/\/\s*@version\s+([0-9][0-9.]*)\s*$/m.exec(txt.slice(0, 4000));
+        if (!m) return cb(null);
+        try { localStorage.setItem(POS_UPD_KEY, JSON.stringify({ v: m[1], t: Date.now() })); } catch (e) {}
+        cb(m[1]);
+      }).catch(function () { cb(null); });
+    } catch (e) { cb(null); }
+  }
+  function showPosUpdateOverlay(latest) {
+    if (document.getElementById('rcz-pos-update') || !document.body) return;
+    var o = document.createElement('div'); o.id = 'rcz-pos-update';
+    o.setAttribute('style', 'position:fixed;inset:0;z-index:2147483647;background:#10131b;color:#fff;display:flex;align-items:center;justify-content:center;padding:24px;font-family:Roboto,Arial,sans-serif;');
+    o.innerHTML =
+      '<div style="max-width:560px;text-align:center;">' +
+        '<div style="font:800 64px/1 Roboto,Arial,sans-serif;letter-spacing:.08em;margin-bottom:18px;">POS</div>' +
+        '<div style="font:700 26px/1.25 Roboto,Arial,sans-serif;margin-bottom:12px;">Update required before you can continue</div>' +
+        '<div style="font:400 17px/1.5 Roboto,Arial,sans-serif;color:#c9ced8;margin-bottom:26px;">This till is running version <b>' + SCRIPT_VERSION + '</b>. The latest is <b>' + latest + '</b>.<br>' +
+          '1. Press <b>Update now</b>. A Tampermonkey tab opens.<br>2. In that tab, press <b>Update</b> (or <b>Install</b>), then close it.<br>3. Come back here and press <b>Reload</b>.</div>' +
+        '<div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap;">' +
+          '<button id="rcz-pos-update-go" style="font:700 18px Roboto,Arial,sans-serif;padding:14px 28px;border:0;border-radius:12px;background:#22c55e;color:#06210f;cursor:pointer;">Update now</button>' +
+          '<button id="rcz-pos-update-reload" style="font:700 18px Roboto,Arial,sans-serif;padding:14px 28px;border:2px solid #4b5563;border-radius:12px;background:transparent;color:#fff;cursor:pointer;">Reload</button>' +
+        '</div>' +
+        '<div style="font:400 13px/1.4 Roboto,Arial,sans-serif;color:#7b8291;margin-top:22px;">Still seeing this after updating? Call your manager.</div>' +
+      '</div>';
+    document.body.appendChild(o);
+    document.getElementById('rcz-pos-update-go').addEventListener('click', function () {
+      window.open(CFG.POS_UPDATE_URL + '?rczv=' + Date.now(), '_blank');
+    });
+    document.getElementById('rcz-pos-update-reload').addEventListener('click', function () {
+      try { localStorage.removeItem(POS_UPD_KEY); } catch (e) {}
+      location.reload();
+    });
+    // ROLLER is a SPA that can re-render <body>; keep the lock in place.
+    var keep = setInterval(function () {
+      if (!document.getElementById('rcz-pos-update')) { clearInterval(keep); showPosUpdateOverlay(latest); }
+    }, 1000);
+  }
+  function installPosUpdateGate() {
+    if (!CFG.POS_UPDATE_GATE || !/(^|\.)roller\.app$/.test(location.hostname)) return;
+    try { if (window.top !== window.self) return; } catch (e) { return; }   // top frame only (dashboard uses iframes)
+    if (!/^[0-9][0-9.]*$/.test(SCRIPT_VERSION)) return;                      // GM_info missing -> fail open
+    function check(force, onBehind) {
+      rczRemoteVersion(force, function (latest) {
+        if (latest && rczCmpVersion(latest, SCRIPT_VERSION) > 0) onBehind(latest);
+      });
+    }
+    check(false, showPosUpdateOverlay);                                      // on load: lock straight away
+    setInterval(function () {                                                // mid-session: lock at the next page change
+      if (document.getElementById('rcz-pos-update')) return;
+      check(true, function (latest) {
+        var href = location.href, t0 = Date.now();
+        var w = setInterval(function () {
+          if (location.href !== href || Date.now() - t0 > CFG.POS_UPDATE_GRACE_MIN * 60000) { clearInterval(w); showPosUpdateOverlay(latest); }
+        }, 2000);
+      });
+    }, CFG.POS_UPDATE_EVERY_MIN * 60000);
+    try { window.rczUpdateCheck = function () { rczRemoteVersion(true, function (v) { console.log('[rcz] local ' + SCRIPT_VERSION + ', GitHub main ' + v); }); }; } catch (e) {}
+  }
+
   function boot() {
     if (location.hostname === 'mail.google.com') return;
+    installPosUpdateGate();
     injectGlobalStyle();
     injectStyle();
     if (CFG.PHOTO_FILE_UPLOAD) installCameraOverride();   // patch getUserMedia early (pass-through until a file is armed)
