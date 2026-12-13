@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Venue — ROLLER Check-in Cards + Member Photos
 // @namespace    venue.roller.checkin-cards
-// @version      5.211
+// @version      5.212
 // @description  Reformats the ROLLER POS booking check-in list into full-frame photo cards, surfaces member photos on load (no Verify click), alerts when a member has no photo, handles family memberships (best-effort photos + add-name prompt) and close/similar name matches.
 // @match        https://pos.roller.app/*
 // @match        https://*.roller.app/*
@@ -3620,10 +3620,10 @@
     o.setAttribute('style', 'position:fixed;inset:0;z-index:2147483647;background:#10131b;color:#fff;display:flex;align-items:center;justify-content:center;padding:24px;font-family:Roboto,Arial,sans-serif;');
     o.innerHTML =
       '<div style="max-width:560px;text-align:center;">' +
-        '<div style="font:800 64px/1 Roboto,Arial,sans-serif;letter-spacing:.08em;margin-bottom:18px;">POS</div>' +
-        '<div style="font:700 26px/1.25 Roboto,Arial,sans-serif;margin-bottom:12px;">Update required before you can continue</div>' +
-        '<div style="font:400 17px/1.5 Roboto,Arial,sans-serif;color:#c9ced8;margin-bottom:26px;">This till is running version <b>' + SCRIPT_VERSION + '</b>. The latest is <b>' + latest + '</b>.<br>' +
-          '1. Press <b>Update now</b>. A Tampermonkey tab opens.<br>2. In that tab, press <b>Update</b> (or <b>Install</b>), then close it.<br>3. Come back here and press <b>Reload</b>.</div>' +
+        '<div style="font:800 64px/1 Roboto,Arial,sans-serif;letter-spacing:.04em;margin-bottom:14px;">MoPA POS</div>' +
+        '<div style="font:700 30px/1.25 Roboto,Arial,sans-serif;margin-bottom:22px;">Update Required</div>' +
+        '<div style="font:400 18px/1.7 Roboto,Arial,sans-serif;color:#c9ced8;margin-bottom:26px;text-align:left;display:inline-block;">' +
+          '1. Press <b>"Update now"</b> - a new tab will open<br>2. In the new tab click <b>"Update / Install"</b>, then close that tab<br>3. Come back here and press <b>"Reload"</b></div>' +
         '<div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap;">' +
           '<button id="rcz-pos-update-go" style="font:700 18px Roboto,Arial,sans-serif;padding:14px 28px;border:0;border-radius:12px;background:#22c55e;color:#06210f;cursor:pointer;">Update now</button>' +
           '<button id="rcz-pos-update-reload" style="font:700 18px Roboto,Arial,sans-serif;padding:14px 28px;border:2px solid #4b5563;border-radius:12px;background:transparent;color:#fff;cursor:pointer;">Reload</button>' +
